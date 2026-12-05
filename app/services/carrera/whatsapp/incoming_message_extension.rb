@@ -158,6 +158,8 @@ module Carrera::Whatsapp::IncomingMessageExtension
       Rails.logger.info("[CARRERA][WHATSAPP] reaction removed on #{reaction[:message_id]} in inbox #{inbox.id}")
       return false
     end
+    # Only reactions to a message this inbox knows are kept; a reaction alone does not start a contact.
+    return false if message[:id].blank? || !inbox.messages.exists?(source_id: reaction[:message_id].to_s)
 
     @carrera_reaction = true
     @messages_data = [message.except(:reaction).merge(type: 'text', text: { body: reaction[:emoji] }, context: { id: reaction[:message_id] })]

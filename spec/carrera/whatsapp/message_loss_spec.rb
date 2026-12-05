@@ -164,6 +164,12 @@ RSpec.describe 'Carrera WhatsApp message loss fixes' do
     expect(reaction.content_attributes['in_reply_to']).to eq(inbox.messages.find_by(source_id: 'wamid.Q1').id)
   end
 
+  it 'does not start a contact from a reaction to an unknown message' do
+    deliver({ from: customer, id: 'wamid.RE1', timestamp: '1750090900', type: 'reaction', reaction: { message_id: 'wamid.NOPE', emoji: '👍' } })
+
+    expect(inbox.messages.count).to eq(0)
+  end
+
   it 'ignores a removed reaction' do
     deliver({ from: customer, id: 'wamid.RE0', timestamp: '1750090900', type: 'reaction', reaction: { message_id: 'wamid.Q1', emoji: '' } })
 

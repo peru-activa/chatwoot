@@ -106,7 +106,7 @@ Todo entra por `config/initializers/carrera_whatsapp.rb` (`prepend`), con el có
    - el lock de deduplicación de Redis se libera si el procesamiento falla, para que el reintento no
      se descarte durante 24 h;
    - `edit` y `revoke` (entrantes y ecos) actualizan o marcan el original;
-   - las reacciones se guardan como un mensaje corto que cita el mensaje reaccionado;
+   - las reacciones a un mensaje conocido se guardan como un mensaje corto que lo cita;
    - los tipos desconocidos se guardan como marcador rellenable en vez de fallar;
    - un webhook con varios mensajes, estados, `entry` o `changes` se procesa entero (upstream solo leía
      el primero).
