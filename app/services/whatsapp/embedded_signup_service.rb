@@ -20,6 +20,7 @@ class Whatsapp::EmbeddedSignupService
     # 2. We need to run check_channel_health_and_prompt_reauth after webhook setup completes
     # 3. The channel is marked with source: 'embedded_signup' to skip the after_commit callback
     channel.setup_webhooks(is_coexistence: @is_coexistence)
+    request_coexistence_sync(channel) if @is_coexistence
     # Skip health check on reauth (avoids false disconnect emails) and on coexistence signups
     # (Meta's health data can lag several minutes behind a fresh FINISH event).
     check_channel_health_and_prompt_reauth(channel) if @inbox_id.blank? && !@is_coexistence
@@ -65,6 +66,18 @@ class Whatsapp::EmbeddedSignupService
       waba_info = { waba_id: @waba_id, business_name: phone_info[:business_name] }
       Whatsapp::ChannelCreationService.new(@account, waba_info, phone_info, access_token).perform
     end
+  end
+
+  # Meta allows the contacts + chat history sync once, within 24 hours of a coexistence onboarding.
+  def request_coexistence_sync(channel)
+    if channel.reauthorization_required?
+      return Rails.logger.warn("[WHATSAPP HISTORY SYNC] not requested for channel #{channel.id}: webhook setup failed")
+    end
+
+    Whatsapp::HistorySync::State.reset!(channel, { 'onboarded_at' => Time.current.iso8601 })
+    Whatsapp::HistorySync::RequestJob.perform_later(channel.id)
+  rescue StandardError => e
+    Rails.logger.error("[WHATSAPP HISTORY SYNC] could not queue the sync for channel #{channel.id}: #{e.message}")
   end
 
   def check_channel_health_and_prompt_reauth(channel)

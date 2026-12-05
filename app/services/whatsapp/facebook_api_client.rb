@@ -1,7 +1,9 @@
 class Whatsapp::FacebookApiClient
   BASE_URI = 'https://graph.facebook.com'.freeze
   # Base webhook fields resent on every subscribe so Meta won't reset to defaults. `calls` is added by callers only when voice is enabled.
-  WEBHOOK_DEFAULT_FIELDS = %w[messages smb_message_echoes].freeze
+  # `history` and `smb_app_state_sync` carry the one-time WhatsApp Business app (coexistence) sync.
+  WEBHOOK_DEFAULT_FIELDS = %w[messages smb_message_echoes history smb_app_state_sync].freeze
+  SMB_SYNC_TYPES = %w[smb_app_state_sync history].freeze
 
   def initialize(access_token = nil)
     @access_token = access_token
@@ -197,6 +199,21 @@ class Whatsapp::FacebookApiClient
     )
 
     handle_response(response, 'WABA app unsubscription failed')
+  end
+
+  # Requests the one-time coexistence sync of contacts (smb_app_state_sync) or chat history (history).
+  # Meta accepts each type once, within 24 hours of onboarding.
+  # https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users
+  def request_smb_app_data(phone_number_id, sync_type)
+    raise ArgumentError, "Unknown smb_app_data sync_type: #{sync_type}" unless SMB_SYNC_TYPES.include?(sync_type)
+
+    response = HTTParty.post(
+      "#{BASE_URI}/#{@api_version}/#{phone_number_id}/smb_app_data",
+      headers: request_headers,
+      body: { messaging_product: 'whatsapp', sync_type: sync_type }.to_json
+    )
+
+    handle_response(response, "smb_app_data #{sync_type} request failed")
   end
 
   private

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_11_25_100456) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_05_120000) do
   # These extensions should be enabled to support this database
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
@@ -1880,6 +1880,27 @@ ActiveRecord::Schema[7.1].define(version: 2026_11_25_100456) do
     t.string "name"
     t.string "secret"
     t.index ["account_id", "url"], name: "index_webhooks_on_account_id_and_url", unique: true
+  end
+
+  create_table "whatsapp_history_sync_events", force: :cascade do |t|
+    t.bigint "channel_whatsapp_id", null: false
+    t.string "field", null: false
+    t.string "kind", null: false
+    t.string "event_key", null: false
+    t.integer "status", default: 0, null: false
+    t.integer "phase"
+    t.integer "chunk_order"
+    t.integer "progress"
+    t.integer "items_count", default: 0, null: false
+    t.integer "imported_count", default: 0, null: false
+    t.integer "attempts", default: 0, null: false
+    t.jsonb "payload", default: {}, null: false
+    t.text "last_error"
+    t.datetime "processed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["channel_whatsapp_id", "event_key"], name: "idx_wa_history_sync_events_on_channel_and_key", unique: true
+    t.index ["channel_whatsapp_id", "kind", "status"], name: "idx_wa_history_sync_events_on_channel_kind_status"
   end
 
   create_table "working_hours", force: :cascade do |t|

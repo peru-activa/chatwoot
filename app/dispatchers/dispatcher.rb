@@ -13,6 +13,9 @@ class Dispatcher
   end
 
   def dispatch(event_name, timestamp, data, _async = false)
+    # A WhatsApp history import replays old messages: nothing must be notified, automated or sent.
+    return if Whatsapp::HistorySync::ImportContext.active?
+
     @sync_dispatcher.dispatch(event_name, timestamp, data)
     @async_dispatcher.dispatch(event_name, timestamp, data)
   end

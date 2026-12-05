@@ -429,6 +429,7 @@ en:
         flow_response: 'Submitted a flow response'
         request_contact_info: 'Would you like to share your phone number with us?'
         unsupported_message: 'This message is unavailable.'
+        history_media: '[Media]'
       voice_call:
         unknown_caller: 'Unknown caller'
         twilio: 'Voice Call'

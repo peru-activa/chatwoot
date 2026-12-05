@@ -12,6 +12,7 @@ class Webhooks::WhatsappEventsJob < MutexApplicationJob
       Rails.logger.warn("Inactive WhatsApp channel: #{channel&.phone_number || "unknown - #{params[:phone_number]}"}")
       return
     end
+    return capture_history_sync(channel, params) if history_sync_event?(params)
 
     sender_id = contact_sender_id(params)
     return process_events(channel, params) if sender_id.blank?
@@ -97,6 +98,20 @@ class Webhooks::WhatsappEventsJob < MutexApplicationJob
   end
 
   private
+
+  # Coexistence sync webhooks are stored and imported in the background. A history media webhook carries
+  # messages[] too, so it must never reach the live message path.
+  def history_sync_event?(params)
+    %w[history smb_app_state_sync].include?(params.dig(:entry, 0, :changes, 0, :field))
+  end
+
+  def capture_history_sync(channel, params)
+    return unless channel.provider == 'whatsapp_cloud'
+
+    Whatsapp::HistorySync::IngestService.new(
+      channel: channel, field: params.dig(:entry, 0, :changes, 0, :field), value: params.dig(:entry, 0, :changes, 0, :value) || {}
+    ).perform
+  end
 
   # Echo payloads reverse the fields — `from` is the business number and `to` is the contact.
   # Returns nil for status-only webhooks so they bypass the lock.
