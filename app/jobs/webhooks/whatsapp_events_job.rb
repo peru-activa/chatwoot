@@ -6,6 +6,9 @@ class Webhooks::WhatsappEventsJob < MutexApplicationJob
   retry_on LockAcquisitionError, wait: 2.seconds, attempts: 20
 
   def perform(params = {})
+    payloads = Whatsapp::WebhookPayloadSplitter.new(params).perform
+    return payloads.each { |payload| perform(payload) } if payloads.size > 1
+
     channel = find_channel_from_whatsapp_business_payload(params)
 
     if channel_is_inactive?(channel)

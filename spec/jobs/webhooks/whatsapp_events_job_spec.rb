@@ -309,7 +309,7 @@ RSpec.describe Webhooks::WhatsappEventsJob do
       job.perform_now(wb_params)
     end
 
-    it 'Ignore reaction type message and stop raising error' do
+    it 'stores a reaction as a message instead of dropping it' do
       other_channel = create(:channel_whatsapp, phone_number: '+1987654', provider: 'whatsapp_cloud', sync_templates: false,
                                                 validate_provider_config: false)
       wb_params = {
@@ -320,7 +320,8 @@ RSpec.describe Webhooks::WhatsappEventsJob do
             value: {
               contacts: [{ profile: { name: 'Test Test' }, wa_id: '1111981136571' }],
               messages: [{
-                from: '1111981136571', reaction: { emoji: '👍' }, timestamp: '1664799904', type: 'reaction'
+                from: '1111981136571', id: 'wamid.reaction', reaction: { emoji: '👍', message_id: 'wamid.other' },
+                timestamp: '1664799904', type: 'reaction'
               }],
               metadata: {
                 phone_number_id: other_channel.provider_config['phone_number_id'],
@@ -330,9 +331,12 @@ RSpec.describe Webhooks::WhatsappEventsJob do
           }]
         }]
       }.with_indifferent_access
+      conversation = create(:conversation, inbox: other_channel.inbox, account: other_channel.account)
+      create(:message, conversation: conversation, inbox: other_channel.inbox, account: other_channel.account, source_id: 'wamid.other')
       expect do
         Whatsapp::IncomingMessageWhatsappCloudService.new(inbox: other_channel.inbox, params: wb_params).perform
-      end.not_to change(Message, :count)
+      end.to change(Message, :count).by(1)
+      expect(Message.last.content_attributes).to include('whatsapp_reaction' => true, 'in_reply_to_external_id' => 'wamid.other')
     end
 
     it 'ignore reaction type message, would not create contact if the reaction is the first event' do

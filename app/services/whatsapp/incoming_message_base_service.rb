@@ -5,6 +5,7 @@ class Whatsapp::IncomingMessageBaseService
   include ::Whatsapp::IncomingMessageServiceHelpers
   include ::Whatsapp::IncomingMessageIdentifierHelper
   include ::Whatsapp::IncomingContactMessageHandler
+  include ::Whatsapp::IncomingMessageRecoveryHandler
 
   pattr_initialize [:inbox!, :params!, :outgoing_echo, { locked_sender_id: nil }]
 
@@ -27,17 +28,21 @@ class Whatsapp::IncomingMessageBaseService
   private
 
   def process_messages
-    # We don't support reactions & ephemeral message now, we need to skip processing the message
-    # if the webhook event is a reaction or an ephermal message or an unsupported message.
-    return if unprocessable_message_type?(message_type)
+    # Edits, revokes and reactions are applied to the message they refer to. We don't support
+    # ephemeral messages now, so those are skipped.
+    return if message_mutation_handled? || unprocessable_message_type?(message_type)
 
     # Multiple webhook events can be received for the same message due to
     # misconfigurations in the Meta business manager account.
     # We use an atomic Redis SET NX to prevent concurrent workers from both
     # processing the same message simultaneously.
-    return if find_message_by_source_id(messages_data.first[:id])
-    return unless lock_message_source_id!
+    return if existing_message_handled?
+    return unless acquire_message_source_lock!
 
+    with_message_source_lock_release { create_messages_for_contact }
+  end
+
+  def create_messages_for_contact
     set_contact
     return unless @contact
     return if @contact.blocked? && !outgoing_echo
@@ -91,9 +96,13 @@ class Whatsapp::IncomingMessageBaseService
   end
 
   def create_regular_message(message)
+    return create_unknown_type_message(message) if unknown_message_type?
+
     create_message(message, source_id: message[:id])
     attach_files
     attach_location if message_type == 'location'
+    return @message.restore_attributes if unfilled_placeholder?
+
     @message.save!
   end
 
@@ -106,6 +115,8 @@ class Whatsapp::IncomingMessageBaseService
   end
 
   def set_conversation
+    return @conversation = @unsupported_placeholder.conversation if @unsupported_placeholder
+
     # Reuse is scoped to the contact inbox that resolved this message, never to the contact. A contact
     # can hold unrelated WhatsApp identities in the same inbox, either from coexistence or from a
     # dashboard merge, and a contact wide lookup cannot tell them apart: it would answer one identity
@@ -162,6 +173,8 @@ class Whatsapp::IncomingMessageBaseService
   end
 
   def create_message(message, source_id: nil, content_attributes_source: message)
+    return fill_unsupported_placeholder(message, content_attributes_source) if @unsupported_placeholder
+
     @message = @conversation.messages.build(
       content: message_content(message),
       account_id: @inbox.account_id,
@@ -179,6 +192,7 @@ class Whatsapp::IncomingMessageBaseService
     content_attrs = outgoing_echo ? { external_echo: true } : {}
     content_attrs[:in_reply_to] = @in_reply_to_message_id if @in_reply_to_message_id.present?
     content_attrs[:in_reply_to_external_id] = @in_reply_to_external_id if @in_reply_to_external_id.present?
+    content_attrs.merge!(recovery_content_attributes)
     referral_content_attrs = referral_attributes(message)
     content_attrs[:referral] = referral_content_attrs if referral_content_attrs.present?
 
