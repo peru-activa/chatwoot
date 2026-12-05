@@ -116,8 +116,8 @@ Todo entra por `config/initializers/carrera_whatsapp.rb` (`prepend`), con el có
 Fallan por diseño (verifican el comportamiento que cambiamos) y no indican regresión:
 `spec/services/whatsapp/facebook_api_client_spec.rb:219` (override en la WABA),
 `spec/services/whatsapp/webhook_setup_service_spec.rb` (11 ejemplos: campos `history` y
-`smb_app_state_sync`), `spec/services/whatsapp/webhook_teardown_service_spec.rb:23,83` (ya no se limpia
-el override) y `spec/jobs/webhooks/whatsapp_events_job_spec.rb:312` (las reacciones ya no se ignoran).
+`smb_app_state_sync`) y `spec/services/whatsapp/webhook_teardown_service_spec.rb:23,83` (ya no se limpia
+el override). 14 ejemplos en total.
 
 ### Ramas para upstream (sin PR abierto; requiere aprobación de Kevin)
 
