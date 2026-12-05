@@ -1,0 +1,19 @@
+# CARRERA: fork-only code (see CARRERA.md). Kept readable over upstream's metric limits.
+inherit_from: ../../../.rubocop.yml
+
+Metrics/AbcSize:
+  Max: 40
+Metrics/CyclomaticComplexity:
+  Max: 16
+Metrics/PerceivedComplexity:
+  Max: 12
+Metrics/MethodLength:
+  Max: 30
+Metrics/ModuleLength:
+  Max: 160
+Metrics/ParameterLists:
+  CountKeywordArgs: false
+Style/OptionalBooleanParameter:
+  Enabled: false
+Layout/LineLength:
+  Max: 160
