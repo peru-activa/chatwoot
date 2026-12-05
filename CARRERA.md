@@ -32,7 +32,7 @@ La base actual es **v4.20.3**.
 
 | Archivo | Motivo | PR |
 |---|---|---|
-| _(ninguno)_ | | |
+| `db/schema.rb` | Generado: añade la tabla `carrera_whatsapp_history_events` (migración `20261205120000`). Al integrar un tag, regenerar con `rails db:migrate` y conservar la tabla y la versión mayor. | feat/whatsapp-coexistence |
 
 ## Sincronización con upstream
 
@@ -57,17 +57,76 @@ git push origin carrera
 
 ## Despliegue
 
-- Hoy (05/12/2026), mientras `carrera` no tenga cambios de código, se despliega la **imagen oficial
-  sin modificar**, `chatwoot/chatwoot:vX.Y.Z-ce`. La versión desplegada debe coincidir con el
-  tag base de `carrera`.
+- Con cambios propios se despliega una imagen construida desde `carrera` (ver abajo). La imagen
+  oficial `chatwoot/chatwoot:vX.Y.Z-ce` del mismo tag base es el rollback.
 - Cuando haya cambios propios, se construirá una imagen desde `carrera` con
   `docker/Dockerfile`, sin `enterprise/`, con el tag `vX.Y.Z-carrera.N`.
 - La configuración del servidor (compose, túnel, backups y secretos) **no está en este repo**.
   Está documentada en la laptop, en `~/NOTA-chatwoot-2026-12-05.md`, y vive en `/srv/chatwoot`.
 
+## Cambios propios de WhatsApp (coexistencia)
+
+Todo entra por `config/initializers/carrera_whatsapp.rb` (`prepend`), con el código en
+`app/services/carrera/whatsapp/`, `app/jobs/carrera/whatsapp/`, `app/models/carrera/` y los tests en
+`spec/carrera/whatsapp/`. Cada módulo explica en su cabecera por qué existe.
+
+1. **Ruteo de webhooks** (`FacebookApiClientExtension`, `WebhookTeardownExtension`, `ProtectedWaba`).
+   - `POST /{waba}/subscribed_apps` lleva también `override_callback_uri` y `verify_token` (el mismo
+     callback del número), así ningún evento de la WABA del cliente cae al callback de la app, que es
+     Larico en producción.
+   - Al borrar un inbox **no** se limpia el override del número (upstream lo dejaba en blanco).
+   - La WABA de Larico (`1934951190453611`, más `CARRERA_PROTECTED_WABA_IDS`) nunca se suscribe,
+     desuscribe, ni se le pide sincronización; el Embedded Signup la rechaza antes de canjear el code.
+2. **Historial de coexistencia** (`EmbeddedSignupExtension`, `SmbAppDataRequestJob`,
+   `EventsJobExtension`, `HistoryIngestService`, `HistoryEventJob`, `HistoryImportJob`,
+   `HistoryThreadImporter`, `HistoryMediaService`, `ContactSyncService`).
+   - Tras un alta por coexistencia se pide `smb_app_data` para `smb_app_state_sync` y `history`
+     (una sola vez, dentro de 24 h; solo se reintentan errores transitorios). Se suscriben además los
+     campos `history` y `smb_app_state_sync`.
+   - Cada webhook se guarda primero en `carrera_whatsapp_history_events` (deduplicado por hash) y se
+     procesa en segundo plano. Los hilos se importan juntos, del más antiguo al más nuevo, cuando el
+     progreso llega a 100 o tras 10 min sin chunks nuevos, en una conversación **resuelta** propia por
+     contacto (`additional_attributes.carrera_history`), con fecha y dirección originales. Motivo: la
+     UI pagina por `id`, así que mezclar historial antiguo en una conversación viva lo ocultaría.
+   - Idempotente por wamid, reanudable (los eventos quedan `pending/failed` hasta importarse) y
+     silencioso: `insert_all` sin callbacks y `Dispatcher` mudo durante la importación (sin agent bots,
+     webhooks, automatizaciones, notificaciones ni envíos).
+   - La media llega en webhooks aparte (solo últimos 14 días) y se adjunta al mensaje ya importado.
+   - Historial rechazado (error 2593109) queda como `declined`.
+   - Estado: `provider_config['carrera_coexistence_sync']` del canal. Tareas:
+     `rake carrera:whatsapp:sync_status[INBOX_ID]`, `carrera:whatsapp:request_sync[INBOX_ID]`
+     (`FORCE=1` para reintentar), `carrera:whatsapp:import_history[INBOX_ID]`.
+3. **Ecos** (`smb_message_echoes`): upstream ya los crea como salientes (`external_echo`) y
+   `SendReplyJob` no los reenvía porque traen `source_id`. Se verifica en los tests; además ahora se
+   aplican sus ediciones y borrados.
+4. **Pérdida de mensajes** (`IncomingMessageExtension`, `EventsJobExtension`):
+   - el mensaje real que llega después de un `unsupported` (131060) con el mismo wamid **rellena** el
+     marcador en vez de descartarse (chatwoot/chatwoot#16680; idea de #16865);
+   - la búsqueda de duplicados se limita al inbox;
+   - el lock de deduplicación de Redis se libera si el procesamiento falla, para que el reintento no
+     se descarte durante 24 h;
+   - `edit` y `revoke` (entrantes y ecos) actualizan o marcan el original;
+   - las reacciones se guardan como un mensaje corto que cita el mensaje reaccionado;
+   - los tipos desconocidos se guardan como marcador rellenable en vez de fallar;
+   - un webhook con varios mensajes, estados, `entry` o `changes` se procesa entero (upstream solo leía
+     el primero).
+
+### Tests de upstream que cambian a propósito
+
+Fallan por diseño (verifican el comportamiento que cambiamos) y no indican regresión:
+`spec/services/whatsapp/facebook_api_client_spec.rb:219` (override en la WABA),
+`spec/services/whatsapp/webhook_setup_service_spec.rb` (11 ejemplos: campos `history` y
+`smb_app_state_sync`), `spec/services/whatsapp/webhook_teardown_service_spec.rb:23,83` (ya no se limpia
+el override) y `spec/jobs/webhooks/whatsapp_events_job_spec.rb:312` (las reacciones ya no se ignoran).
+
+### Ramas para upstream (sin PR abierto; requiere aprobación de Kevin)
+
+- `upstream/whatsapp-message-loss` y `upstream/whatsapp-history-import`: los mismos cambios escritos al
+  estilo de upstream sobre `develop`. **No abrir PRs en chatwoot/chatwoot sin aprobación de Kevin.**
+
 ## Cambios pendientes conocidos
 
-- **Override del webhook a nivel WABA.** Chatwoot desvía los webhooks solo por número, con
+- ~~**Override del webhook a nivel WABA.**~~ Hecho en `feat/whatsapp-coexistence` (ver arriba). Chatwoot desvía los webhooks solo por número, con
   `POST /{phone-number-id}` y `webhook_configuration.override_callback_uri`. Para la WABA hace
   `POST /{waba}/subscribed_apps` **sin** `override_callback_uri`. Por eso, los eventos de la WABA
   que no van ligados a un número, la ventana entre las dos llamadas y lo que ocurre después de
