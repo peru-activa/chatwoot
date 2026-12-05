@@ -3,6 +3,7 @@
 # needed; this keeps the deployed bits identical to upstream except for the files listed in overlay/.
 ARG BASE_IMAGE=chatwoot/chatwoot:v4.20.3-ce
 FROM ${BASE_IMAGE}
+ARG BASE_IMAGE
 COPY overlay/ /app/
 ARG CARRERA_REVISION=unknown
 LABEL org.opencontainers.image.source="https://github.com/peru-activa/chatwoot" \
