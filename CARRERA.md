@@ -121,8 +121,14 @@ el override). 14 ejemplos en total.
 
 ### Ramas para upstream (sin PR abierto; requiere aprobación de Kevin)
 
-- `upstream/whatsapp-message-loss` y `upstream/whatsapp-history-import`: los mismos cambios escritos al
-  estilo de upstream sobre `develop`. **No abrir PRs en chatwoot/chatwoot sin aprobación de Kevin.**
+- `upstream/whatsapp-message-loss` (sobre `develop` c9204f1e8): los arreglos de pérdida de mensajes
+  escritos al estilo de upstream (`Whatsapp::IncomingMessageRecoveryHandler`,
+  `Whatsapp::WebhookPayloadSplitter`). Specs de WhatsApp: 489 ejemplos, 0 fallos; rubocop limpio.
+- `upstream/whatsapp-history-import` (sobre `develop`): la importación del historial como
+  `Whatsapp::HistorySync::*` y tabla `whatsapp_history_sync_events`. Specs: 517 ejemplos, 0 fallos.
+  Antes de un PR falta bajar las métricas de rubocop (AbcSize/Complexity) en varios métodos.
+- No incluyen el ruteo por WABA ni la WABA protegida (son propios de nuestra instalación).
+- **No abrir PRs en chatwoot/chatwoot sin aprobación de Kevin.**
 
 ## Cambios pendientes conocidos
 
